@@ -56,21 +56,14 @@
 
 ## 如何运行
 
-### 方式一：直接打开（最快）
+### 方式一：在线试玩（推荐，已部署）
+本项目已通过 GitHub Pages 部署，直接访问即可游玩，无需任何安装：
+👉 https://oldlinmiao.github.io/match3-game/
 
-双击 `index.html` 文件，系统默认浏览器会自动打开游戏。
+### 方式二：本地直接打开
 
-### 方式二：本地服务器（推荐，避免 localStorage 跨域限制）
-
-```bash
-# 任选一种，在项目根目录执行
-# Python 3
-python -m http.server 8000
-# 然后访问 http://localhost:8000
-
-# Node.js (需先 npm i -g serve)
-serve .
-```
+下载或克隆仓库后，双击 index.html 文件，系统默认浏览器会自动打开游戏。
+> 注意：直接用 file:// 协议打开时，部分浏览器可能限制 localStorage 写入。如遇最高分无法保存，请改用方式三。
 
 ## 项目结构
 
