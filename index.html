@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>三连消除</title>
+  <style>
+    /* ===== 全局重置 ===== */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    /* ===== 游戏主容器 ===== */
+    .game {
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+      padding: 24px;
+      width: 100%;
+      max-width: 420px;
+    }
+
+    /* ===== 顶部信息栏 ===== */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    .title {
+      font-size: 20px;
+      font-weight: 600;
+      color: #333;
+    }
+
+    .stats {
+      display: flex;
+      gap: 20px;
+    }
+
+    .stat {
+      text-align: center;
+      min-width: 56px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: #999;
+      margin-bottom: 2px;
+      letter-spacing: 1px;
+    }
+
+    .stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: #333;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ===== 网格容器（6列等宽） ===== */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      background: #2c2c54;
+      border-radius: 12px;
+      padding: 6px;
+      aspect-ratio: 1;
+    }
+
+    /* ===== 单个方块 ===== */
+    .cell {
+      aspect-ratio: 1;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: transform 0.15s ease, filter 0.15s ease;
+      user-select: none;
+    }
+
+    .cell:hover {
+      transform: scale(0.94);
+      filter: brightness(1.1);
+    }
+
+    /* 4 种颜色（步骤2 会用 JS 动态加这些 class） */
+    .c-red    { background: #ff6b6b; }
+    .c-yellow { background: #ffd93d; }
+    .c-blue   { background: #4dabf7; }
+    .c-green  { background: #51cf66; }
+
+    /* 选中态（步骤3 会用） */
+    .cell.selected {
+      box-shadow: 0 0 0 3px #fff, 0 0 0 6px #2c2c54;
+      transform: scale(0.9);
+    }
+
+    /* 消除动画占位（步骤5 会用） */
+    .cell.removing {
+      animation: pop 0.25s ease-out forwards;
+    }
+
+    @keyframes pop {
+      0%   { transform: scale(1); opacity: 1; }
+      50%  { transform: scale(1.25); opacity: 0.8; }
+      100% { transform: scale(0); opacity: 0; }
+    }
+
+    /* ===== 结算弹窗 ===== */
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.6);
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+    }
+
+    .overlay.show { display: flex; }
+
+    .modal {
+      background: #fff;
+      border-radius: 20px;
+      padding: 36px 32px;
+      text-align: center;
+      max-width: 320px;
+      width: 90%;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+
+    .modal h2 {
+      font-size: 22px;
+      color: #333;
+      margin-bottom: 6px;
+    }
+
+    .modal p {
+      color: #888;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+
+    .modal .final-score {
+      font-size: 48px;
+      font-weight: 800;
+      color: #ff6b6b;
+      margin-bottom: 16px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .highscore-line {
+      color: #888;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      background: #4dabf7;
+      color: #fff;
+      border: none;
+      padding: 12px 32px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .btn:hover { background: #3b9de7; }
+    .btn:active { transform: scale(0.96); }
+  </style>
+</head>
+<body>
+  <div class="game">
+    <!-- 顶部：标题 + 分数 + 最高 + 时间 -->
+    <div class="header">
+      <div class="title">三连消除</div>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">分数</div>
+          <div class="stat-value" id="score">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">最高</div>
+          <div class="stat-value" id="highscore">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">时间</div>
+          <div class="stat-value" id="time">60</div>
+        </div>
+      </div>
+    </div>
+    <!-- 网格区 -->
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <!-- 结算弹窗 -->
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h2 id="endTitle">时间到！</h2>
+      <p>你的最终得分</p>
+      <div class="final-score" id="finalScore">0</div>
+      <p class="highscore-line" id="highscoreLine">最高纪录：0</p>
+      <button class="btn" id="restartBtn">再来一局</button>
+    </div>
+  </div>
+
+  <script>
+    // ===== 游戏配置（一处改，全局生效） =====
+    const CONFIG = {
+      GRID_SIZE: 6,       // 6×6 网格
+      COLOR_COUNT: 4,     // 4 种颜色
+      GAME_TIME: 60,      // 60 秒倒计时
+    };
+
+    // 颜色类名映射：颜色索引 0~3 → CSS class
+    const COLOR_CLASSES = ['c-red', 'c-yellow', 'c-blue', 'c-green'];
+
+    // ===== 游戏状态（每次开局重置） =====
+    let grid = [];              // 二维数组，grid[row][col] = 颜色索引（0~3）
+    let score = 0;              // 当前分数
+    let timeLeft = CONFIG.GAME_TIME;  // 剩余秒数
+    let timer = null;           // 计时器引用
+    let selectedCell = null;    // 当前选中的格子 {row, col} 或 null
+    let isAnimating = false;    // 是否正在播放消除动画（防止动画期间重复点击）
+    let gameStarted = false;    // 优化1：是否已开始（首次有效消除后才启动计时）
+    let highscore = 0;          // 优化2：历史最高分（localStorage 持久化）
+
+    // ===== DOM 引用（缓存起来，避免每次都 getElementById） =====
+    const gridEl = document.getElementById('grid');
+    const scoreEl = document.getElementById('score');
+    const timeEl = document.getElementById('time');
+    const highscoreEl = document.getElementById('highscore');
+    const overlay = document.getElementById('overlay');
+    const finalScoreEl = document.getElementById('finalScore');
+    const endTitleEl = document.getElementById('endTitle');
+    const highscoreLineEl = document.getElementById('highscoreLine');
+    const restartBtn = document.getElementById('restartBtn');
+
+    // ===== 步骤2：开局初始化（生成网格 + 渲染 + 重置状态） =====
+    function init() {
+      // 重置游戏状态（每次开局都清零）
+      score = 0;
+      timeLeft = CONFIG.GAME_TIME;
+      selectedCell = null;
+      isAnimating = false;
+      gameStarted = false;  // 优化1：未开始，等首次有效消除才启动计时
+      scoreEl.textContent = score;
+      timeEl.textContent = timeLeft;
+
+      // 优化2：从 localStorage 读取历史最高分并显示
+      highscore = Number(localStorage.getItem('match3_highscore')) || 0;
+      highscoreEl.textContent = highscore;
+
+      // 1. 生成网格数据（保证开局无三连）
+      generateGrid();
+      // 2. 根据数据渲染到 DOM
+      renderGrid();
+      // 优化1：不在此处启动计时器，等玩家首次有效消除再启动
+      // startTimer();
+      console.log('[步骤2] 网格已生成，', CONFIG.GRID_SIZE + '×' + CONFIG.GRID_SIZE);
+    }
+
+    // 生成 grid 二维数组，贪心策略避免初始三连
+    function generateGrid() {
+      grid = [];
+      for (let row = 0; row < CONFIG.GRID_SIZE; row++) {
+        grid[row] = [];
+        for (let col = 0; col < CONFIG.GRID_SIZE; col++) {
+          let color;
+          do {
+            // 随机选一个颜色（0 ~ COLOR_COUNT-1）
+            color = Math.floor(Math.random() * CONFIG.COLOR_COUNT);
+          } while (
+            // 排除横向三连：和左边连续两个同色
+            (col >= 2 && grid[row][col-1] === color && grid[row][col-2] === color) ||
+            // 排除纵向三连：和上面连续两个同色
+            (row >= 2 && grid[row-1][col] === color && grid[row-2][col] === color)
+          );
+          grid[row][col] = color;
+        }
+      }
+    }
+
+    // 把 grid 数组渲染成 DOM 方块（数据 → 视图）
+    function renderGrid() {
+      gridEl.innerHTML = '';
+      for (let row = 0; row < CONFIG.GRID_SIZE; row++) {
+        for (let col = 0; col < CONFIG.GRID_SIZE; col++) {
+          const cell = document.createElement('div');
+          // 颜色靠 CSS class 控制：c-red / c-yellow / c-blue / c-green
+          cell.className = 'cell ' + COLOR_CLASSES[grid[row][col]];
+          cell.dataset.row = row;
+          cell.dataset.col = col;
+          // 绑定点击事件
+          cell.addEventListener('click', () => handleCellClick(row, col));
+          gridEl.appendChild(cell);
+        }
+      }
+    }
+
+    // ===== 步骤3：点击选中 + 相邻交换 =====
+    function handleCellClick(row, col) {
+      if (isAnimating) return;  // 动画期间禁止操作
+
+      // 情况1：还没有选中任何格子 → 选中当前
+      if (selectedCell === null) {
+        selectCell(row, col);
+        return;
+      }
+
+      // 情况2：点击的就是已选中的格子 → 取消选中
+      if (selectedCell.row === row && selectedCell.col === col) {
+        deselectCell();
+        return;
+      }
+
+      // 情况3：点击的是相邻格子 → 尝试交换
+      if (isAdjacent(selectedCell, { row, col })) {
+        swapAndCheck(selectedCell, { row, col });
+      } else {
+        // 情况4：不相邻 → 把选中切换到新格子
+        deselectCell();
+        selectCell(row, col);
+      }
+    }
+
+    // 选中某个格子（加高亮 class）
+    function selectCell(row, col) {
+      selectedCell = { row, col };
+      const el = getCellEl(row, col);
+      if (el) el.classList.add('selected');
+    }
+
+    // 取消选中（移除高亮 class）
+    function deselectCell() {
+      if (selectedCell) {
+        const el = getCellEl(selectedCell.row, selectedCell.col);
+        if (el) el.classList.remove('selected');
+        selectedCell = null;
+      }
+    }
+
+    // 根据行列号取出对应的 DOM 方块（grid 是一维 children，按行优先存）
+    function getCellEl(row, col) {
+      return gridEl.children[row * CONFIG.GRID_SIZE + col];
+    }
+
+    // 判断两个格子是否相邻（上下左右一格）—— 曼哈顿距离 = 1
+    function isAdjacent(a, b) {
+      return Math.abs(a.row - b.row) + Math.abs(a.col - b.col) === 1;
+    }
+
+    // 交换两个格子的颜色，并检测是否产生三连
+    function swapAndCheck(a, b) {
+      // 1. 数据层交换颜色索引
+      const tmp = grid[a.row][a.col];
+      grid[a.row][a.col] = grid[b.row][b.col];
+      grid[b.row][b.col] = tmp;
+
+      // 2. 重新渲染（视图跟着数据变）
+      renderGrid();
+      deselectCell();
+
+      // 3. 检测三连
+      const matches = findMatches();
+      if (matches.length > 0) {
+        // 优化1：首次有效消除才启动计时（玩家可能需要观察/分心）
+        if (!gameStarted) {
+          gameStarted = true;
+          startTimer();
+        }
+        // 有三连 → 交换有效，进入消除流程
+        removeMatches(matches);
+      } else {
+        // 无三连 → 还原交换，提示无效
+        const t = grid[a.row][a.col];
+        grid[a.row][a.col] = grid[b.row][b.col];
+        grid[b.row][b.col] = t;
+        renderGrid();
+        console.log('[步骤3] 交换无效（无三连），已还原');
+      }
+    }
+
+    // ===== 步骤4：扫描三连 =====
+    // 返回待消除格子数组 [{row, col}, ...]
+    // 横向/纵向连续 3 个及以上同色即算三连
+    // 用 Set 去重：十字交叉的格子同时被横纵命中，只算一次
+    function findMatches() {
+      const matches = new Set();  // key 用 "row,col" 字符串
+
+      // --- 横向扫描：每一行找连续同色段 ---
+      for (let row = 0; row < CONFIG.GRID_SIZE; row++) {
+        let count = 1;  // 当前连续同色计数
+        for (let col = 1; col < CONFIG.GRID_SIZE; col++) {
+          if (grid[row][col] === grid[row][col - 1]) {
+            count++;
+          } else {
+            // 颜色断了，若上一段 >=3 则标记
+            if (count >= 3) markRange(matches, 'h', row, col - count, col - 1);
+            count = 1;
+          }
+        }
+        // 行尾最后一段也要检查
+        if (count >= 3) markRange(matches, 'h', row, CONFIG.GRID_SIZE - count, CONFIG.GRID_SIZE - 1);
+      }
+
+      // --- 纵向扫描：每一列找连续同色段 ---
+      for (let col = 0; col < CONFIG.GRID_SIZE; col++) {
+        let count = 1;
+        for (let row = 1; row < CONFIG.GRID_SIZE; row++) {
+          if (grid[row][col] === grid[row - 1][col]) {
+            count++;
+          } else {
+            if (count >= 3) markRange(matches, 'v', col, row - count, row - 1);
+            count = 1;
+          }
+        }
+        if (count >= 3) markRange(matches, 'v', col, CONFIG.GRID_SIZE - count, CONFIG.GRID_SIZE - 1);
+      }
+
+      // "row,col" 字符串转回对象数组
+      return Array.from(matches).map(key => {
+        const [row, col] = key.split(',').map(Number);
+        return { row, col };
+      });
+    }
+
+    // 把一段连续格子加入消除集合
+    // dir='h': fixed=row, 遍历 col 区间 [start, end]
+    // dir='v': fixed=col, 遍历 row 区间 [start, end]
+    function markRange(set, dir, fixed, start, end) {
+      for (let i = start; i <= end; i++) {
+        const key = dir === 'h' ? `${fixed},${i}` : `${i},${fixed}`;
+        set.add(key);
+      }
+    }
+
+    // ===== 步骤5：消除 + 下落 + 补充 + 加分（步骤6 加连锁倍数） =====
+    function removeMatches(matches, chainLevel = 1) {
+      if (matches.length === 0) return;
+
+      isAnimating = true;  // 锁定操作，动画期间禁止点击
+
+      // 1. 数据层：把待消除的格子置空
+      matches.forEach(({ row, col }) => { grid[row][col] = null; });
+
+      // 2. 视觉层：给这些方块加 removing class，触发 pop 动画
+      matches.forEach(({ row, col }) => {
+        const el = getCellEl(row, col);
+        if (el) el.classList.add('removing');
+      });
+
+      // 等动画播完（pop 是 250ms，这里等 280ms）再下落补充
+      setTimeout(() => {
+        // 3. 下落：每列把非空方块"沉到底"，顶部空位补新随机色
+        for (let col = 0; col < CONFIG.GRID_SIZE; col++) {
+          const stack = [];
+          for (let row = CONFIG.GRID_SIZE - 1; row >= 0; row--) {
+            if (grid[row][col] !== null) stack.push(grid[row][col]);
+          }
+          for (let row = CONFIG.GRID_SIZE - 1; row >= 0; row--) {
+            const idx = CONFIG.GRID_SIZE - 1 - row;
+            if (idx < stack.length) {
+              grid[row][col] = stack[idx];
+            } else {
+              grid[row][col] = Math.floor(Math.random() * CONFIG.COLOR_COUNT);
+            }
+          }
+        }
+
+        // 4. 加分（优化3 梯度计分）：
+        //    基础 10/方块，大消除奖励每超3个+0.2倍，连锁倍数 chainLevel 再加倍
+        //    3连=30, 4连=48, 5连=70, 6连=96（再 ×chainLevel）
+        const sizeBonus = 1 + 0.2 * Math.max(0, matches.length - 3);
+        const gained = Math.round(matches.length * 10 * sizeBonus * chainLevel);
+        score += gained;
+        scoreEl.textContent = score;
+
+        // 5. 重新渲染
+        renderGrid();
+
+        // 6. 步骤6：下落后检测连锁——有新三连就继续消除（chainLevel+1）
+        processChain(chainLevel);
+      }, 280);
+    }
+
+    // ===== 步骤6：连锁循环 =====
+    // 下落后再次检测三连，有则继续消除（chainLevel 递增，加倍计分），无则结束连锁
+    function processChain(chainLevel) {
+      const matches = findMatches();
+      if (matches.length > 0) {
+        // 还有三连 → 连锁继续，层级 +1
+        console.log('[步骤6] 第', chainLevel + 1, '次连锁！');
+        removeMatches(matches, chainLevel + 1);
+      } else {
+        // 没有新三连 → 连锁结束，解锁操作
+        isAnimating = false;
+        shuffleIfStuck();  // 步骤8：检测无解则自动洗牌
+        console.log('[步骤6] 连锁结束，本回合最高连锁', chainLevel);
+      }
+    }
+
+    // ===== 步骤7：60秒倒计时 + 结算 =====
+    function startTimer() {
+      // 先清掉旧计时器（重新开始时避免多个计时器并行跑）
+      if (timer) clearInterval(timer);
+      timeLeft = CONFIG.GAME_TIME;
+      timeEl.textContent = timeLeft;
+
+      timer = setInterval(() => {
+        timeLeft--;
+        timeEl.textContent = timeLeft;
+        if (timeLeft <= 0) {
+          clearInterval(timer);
+          timer = null;
+          endGame();
+        }
+      }, 1000);
+    }
+
+    function endGame() {
+      isAnimating = true;  // 锁定，禁止继续操作
+      finalScoreEl.textContent = score;
+
+      // 优化2：比较并更新最高分
+      if (score > highscore) {
+        highscore = score;
+        localStorage.setItem('match3_highscore', String(highscore));
+        highscoreEl.textContent = highscore;
+        endTitleEl.textContent = '新纪录！';
+        highscoreLineEl.textContent = '恭喜突破最高纪录：' + highscore;
+        highscoreLineEl.style.color = '#ff6b6b';
+        highscoreLineEl.style.fontWeight = '600';
+      } else {
+        endTitleEl.textContent = '时间到！';
+        highscoreLineEl.textContent = '最高纪录：' + highscore;
+        highscoreLineEl.style.color = '#888';
+        highscoreLineEl.style.fontWeight = '400';
+      }
+
+      overlay.classList.add('show');  // 显示结算弹窗
+      console.log('[步骤7] 游戏结束，最终分数', score, '最高', highscore);
+    }
+
+    // ===== 步骤8：无解检测 + 自动洗牌 =====
+    // 检测是否存在"某次相邻交换能产生三连"的可解局面
+    function hasPossibleMove() {
+      for (let row = 0; row < CONFIG.GRID_SIZE; row++) {
+        for (let col = 0; col < CONFIG.GRID_SIZE; col++) {
+          // 尝试和右边交换
+          if (col + 1 < CONFIG.GRID_SIZE) {
+            swapData(row, col, row, col + 1);
+            const found = findMatches().length > 0;
+            swapData(row, col, row, col + 1);  // 必须恢复
+            if (found) return true;
+          }
+          // 尝试和下边交换
+          if (row + 1 < CONFIG.GRID_SIZE) {
+            swapData(row, col, row + 1, col);
+            const found = findMatches().length > 0;
+            swapData(row, col, row + 1, col);  // 必须恢复
+            if (found) return true;
+          }
+        }
+      }
+      return false;  // 所有交换都试过，都不产生三连 → 无解
+    }
+
+    // 仅在数据层交换两个格子（不渲染，用于检测）
+    function swapData(r1, c1, r2, c2) {
+      const tmp = grid[r1][c1];
+      grid[r1][c1] = grid[r2][c2];
+      grid[r2][c2] = tmp;
+    }
+
+    // 无解时洗牌：循环重生成直到有解（最多10次防死循环）
+    function shuffleIfStuck() {
+      if (hasPossibleMove()) return;  // 有解就不洗
+
+      console.log('[步骤8] 检测到无解局面，洗牌中...');
+      let attempts = 0;
+      do {
+        generateGrid();
+        attempts++;
+      } while (!hasPossibleMove() && attempts < 10);
+
+      renderGrid();
+      showToast('无可消除组合，已自动洗牌');
+    }
+
+    // 临时提示气泡（2秒后自动消失）
+    function showToast(msg) {
+      const toast = document.createElement('div');
+      toast.textContent = msg;
+      toast.style.cssText =
+        'position:fixed;top:24px;left:50%;transform:translateX(-50%);' +
+        'background:rgba(44,44,84,0.95);color:#fff;padding:10px 20px;' +
+        'border-radius:8px;font-size:14px;z-index:200;' +
+        'box-shadow:0 4px 12px rgba(0,0,0,0.2);';
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 2000);
+    }
+
+    // ===== 启动 =====
+    init();
+
+    // 重新开始按钮
+    restartBtn.addEventListener('click', () => {
+      overlay.classList.remove('show');
+      init();
+    });
+  </script>
+</body>
+</html>
